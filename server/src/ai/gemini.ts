@@ -6,7 +6,7 @@
 import type { ClaudeLike } from "./claude";
 
 export function geminiChatModel(): string {
-  return process.env.GEMINI_CHAT_MODEL?.trim() || process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
+  return process.env.GEMINI_CHAT_MODEL?.trim() || "gemini-3.5-flash-lite";
 }
 
 type Block = { type: string; [k: string]: any };
@@ -90,19 +90,33 @@ export function getGemini(fetchImpl: typeof fetch = fetch): ClaudeLike {
             tools: params.tools?.length
               ? [{ functionDeclarations: params.tools.map((t: any) => ({ name: t.name, description: t.description, parametersJsonSchema: t.input_schema })) }]
               : undefined,
-            generationConfig: { maxOutputTokens: 8192 },
+            generationConfig: { maxOutputTokens: 8192 } as any,
           };
           // Free tier is often busy (503/429): try the chosen model, then backups.
-          const models = [model, ...(process.env.GEMINI_FALLBACK_MODELS ?? "gemini-3.6-flash,gemini-3.5-flash-lite").split(",").map((m) => m.trim()).filter((m) => m && m !== model)];
+          const models = [model, ...(process.env.GEMINI_FALLBACK_MODELS ?? "gemini-3.1-flash-lite,gemini-3.8-flash").split(",").map((m) => m.trim()).filter((m) => m && m !== model)];
           let json: any = {};
           let lastError = "request failed";
           for (const m of models) {
-            const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json", "x-goog-api-key": key ?? "" },
-              body: JSON.stringify(body),
-            });
-            json = await res.json().catch(() => ({}));
+            // Lite models answer fastest with minimal thinking; full Flash models need "low".
+            body.generationConfig.thinkingConfig = { thinkingLevel: m.includes("lite") ? "minimal" : "low" };
+            // A busy model can take 15 s just to refuse: give up on it after 12 s and try the next.
+            const abort = new AbortController();
+            const timer = setTimeout(() => abort.abort(), 12000);
+            let res: Response;
+            try {
+              res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "x-goog-api-key": key ?? "" },
+                body: JSON.stringify(body),
+                signal: abort.signal,
+              });
+              json = await res.json().catch(() => ({}));
+            } catch {
+              lastError = `Gemini ${m} took too long`;
+              continue;
+            } finally {
+              clearTimeout(timer);
+            }
             if (res.ok) return fromGeminiResponse(json, m) as any;
             lastError = `Gemini ${res.status}: ${json?.error?.message ?? "request failed"}`;
             if (![429, 500, 503, 504].includes(res.status)) break;
