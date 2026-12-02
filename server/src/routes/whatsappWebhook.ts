@@ -84,7 +84,7 @@ async function showTyping(messageId: string) {
 }
 
 /** WhatsApp chats use the quickest model so replies come in seconds (WHATSAPP_MODEL to change). */
-const whatsappModel = () => process.env.WHATSAPP_MODEL?.trim() || "claude-haiku-5-5";
+const whatsappModel = () => process.env.WHATSAPP_MODEL?.trim() || (process.env.AI_PROVIDER?.trim().toLowerCase() === "gemini" ? undefined : "claude-haiku-5-5");
 
 /** Markdown **bold** becomes WhatsApp *bold*. */
 const forWhatsApp = (text: string) => text.replace(/\*\*(.+?)\*\*/g, "*$1*");

@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { getGemini } from "./gemini";
 
 type Beta = Anthropic.Beta.Messages.BetaMessage;
 type BetaParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
@@ -17,7 +18,13 @@ export function claudeModel(): string {
 }
 
 /** Throws MissingApiKeyError so callers can show a clear "not set up" message. */
+export const usingGemini = () => (process.env.AI_PROVIDER || "").trim().toLowerCase() === "gemini";
+
 export function getClaude(): ClaudeLike {
+  if (usingGemini()) {
+    if (!process.env.GEMINI_API_KEY?.trim()) throw new MissingApiKeyError("The assistant is not set up yet: GEMINI_API_KEY is missing.");
+    return getGemini();
+  }
   if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
     throw new MissingApiKeyError(
       "The assistant is not set up yet: ANTHROPIC_API_KEY is missing in server/.env. The forms on this page still work."
